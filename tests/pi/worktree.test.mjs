@@ -261,7 +261,7 @@ describe("worktree isolation", () => {
   test("runs in its own worktree and removes it when the agent changed nothing", async () => {
     const { w, pi, ctx } = setup();
     const git = gitRepo(w.cwd);
-    const result = await pi.call("agent", { description: "w", prompt: "x", isolation: "worktree" }, ctx);
+    const result = await pi.call("Agent", { description: "w", prompt: "x", isolation: "worktree" }, ctx);
     const id = result.details.agentId;
     const path = join(w.cwd, ".claude", "worktrees", `agent-${id}`);
     expect(w.invocations()[0].cwd).toBe(path);
@@ -273,7 +273,7 @@ describe("worktree isolation", () => {
   test("keeps a worktree with changes and reports its path and branch", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ touch: "new-file" }, { reply: "wrote" }] } });
     const git = gitRepo(w.cwd);
-    const result = await pi.call("agent", { description: "w", prompt: "x", isolation: "worktree" }, ctx);
+    const result = await pi.call("Agent", { description: "w", prompt: "x", isolation: "worktree" }, ctx);
     const id = result.details.agentId;
     const path = join(w.cwd, ".claude", "worktrees", `agent-${id}`);
     expect(resultText(result)).toContain(`worktree: ${path} (branch worktree-agent-${id})`);
@@ -284,9 +284,9 @@ describe("worktree isolation", () => {
   test("a failed agent's worktree with changes is kept and reported like a completed one's", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ touch: "partial" }, { exit: 3 }] } });
     gitRepo(w.cwd);
-    const result = await pi.call("agent", { description: "w", prompt: "x", isolation: "worktree" }, ctx);
+    const result = await pi.call("Agent", { description: "w", prompt: "x", isolation: "worktree" }, ctx);
     const path = join(w.cwd, ".claude", "worktrees", `agent-${result.details.agentId}`);
-    expect(result.details.status).toBe("failed");
+    expect(result.details.status).toBe("error");
     expect(resultText(result)).toContain(`worktree: ${path} (branch worktree-agent-${result.details.agentId})`);
     expect(existsSync(join(path, "partial"))).toBe(true);
   });
@@ -294,7 +294,7 @@ describe("worktree isolation", () => {
   test("a resume whose worktree cannot be re-created fails, and the agent keeps its completed record", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ touch: "kept" }, { reply: "ok" }] } });
     gitRepo(w.cwd);
-    const { details } = await pi.call("agent", { description: "w", prompt: "first", isolation: "worktree" }, ctx);
+    const { details } = await pi.call("Agent", { description: "w", prompt: "first", isolation: "worktree" }, ctx);
     rmSync(w.invocations()[0].cwd, { recursive: true, force: true });
     const completed = pi.entries.at(-1).data;
 
@@ -308,7 +308,7 @@ describe("worktree isolation", () => {
   test("outside a git repo it is an error and nothing runs", async () => {
     const { w, pi, ctx } = setup();
     mkdirSync(join(w.cwd, "sub"));
-    const err = await pi.call("agent", { description: "w", prompt: "x", isolation: "worktree" }, { ...ctx, cwd: join(w.cwd, "sub") }).catch((e) => e);
+    const err = await pi.call("Agent", { description: "w", prompt: "x", isolation: "worktree" }, { ...ctx, cwd: join(w.cwd, "sub") }).catch((e) => e);
     expect(err.message).toContain("git rev-parse");
     expect(w.invocations()).toEqual([]);
   });

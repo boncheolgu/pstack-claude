@@ -128,6 +128,18 @@ export function sessionFile({ sessionDir, sessionId }: AgentIdentity): string | 
   }
 }
 
+// A background launch waits this long for the child's transcript to appear.
+const SESSION_FILE_WAIT_MS = 10_000;
+
+export async function waitForSessionFile(identity: AgentIdentity, signal?: AbortSignal): Promise<string | undefined> {
+  const deadline = Date.now() + SESSION_FILE_WAIT_MS;
+  for (;;) {
+    const file = sessionFile(identity);
+    if (file || signal?.aborted || Date.now() >= deadline) return file;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 function settle(worktree: Worktree): { kept: boolean; note: string } {
   try {
     return { kept: settleWorktree(worktree), note: "" };
@@ -146,7 +158,7 @@ function childArgs(identity: AgentIdentity, depth: number): string[] {
   // dialog says "unknown".
   args.push("--append-system-prompt", `<active_agent name="${identity.subagentType}" />`);
   args.push(`--${DEPTH_FLAG}`, String(depth + 1));
-  const excluded = [...(identity.readonly ? ["edit", "write"] : []), ...(depth + 1 >= MAX_SPAWN_DEPTH ? ["agent"] : [])];
+  const excluded = [...(identity.readonly ? ["edit", "write"] : []), ...(depth + 1 >= MAX_SPAWN_DEPTH ? ["Agent"] : [])];
   if (excluded.length) args.push("--exclude-tools", excluded.join(","));
   return args;
 }

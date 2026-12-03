@@ -10,7 +10,7 @@ describe("send_message", () => {
   test("resumes a finished agent in the same session, model, and thinking, in the background", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ reply: "seen: ${history}; now: ${prompt}" }] } });
     const first = await pi.call(
-      "agent",
+      "Agent",
       { description: "reviewer", prompt: "first task", subagent_type: "general-purpose", effort: "high", model: "fable" },
       ctx,
     );
@@ -30,7 +30,7 @@ describe("send_message", () => {
     const { w, pi, ctx } = setup({
       script: { byPrompt: { slow: [{ awaitMessage: 3000 }, { reply: "slow done, told: ${steered}" }] } },
     });
-    const { details } = await pi.call("agent", { description: "worker", prompt: "slow", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "worker", prompt: "slow", run_in_background: true }, ctx);
     await w.until("invocation");
     const sent = await pi.call("send_message", { to: "worker", message: "change course" }, ctx);
     expect(sent.details).toEqual({ agentId: details.agentId, running: true });
@@ -49,7 +49,7 @@ describe("send_message", () => {
     const { w, pi, ctx } = setup({
       script: { byPrompt: { slow: [{ reply: "slow done" }, { lingerAfterSettle: 600 }] }, default: [{ reply: "got ${prompt}" }] },
     });
-    const { details } = await pi.call("agent", { description: "worker", prompt: "slow", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "worker", prompt: "slow", run_in_background: true }, ctx);
     await w.until("settled");
     const sent = await pi.call("send_message", { to: details.agentId, message: "more" }, ctx);
     expect(sent.details.running).toBe(false);
@@ -65,7 +65,7 @@ describe("send_message", () => {
     const { w, pi, ctx } = setup({
       script: { byPrompt: { slow: [{ reply: "slow done" }, { lingerAfterSettle: 800 }] }, default: [{ awaitMessage: 3000 }, { reply: "got ${prompt}, then ${steered}" }] },
     });
-    const { details } = await pi.call("agent", { description: "worker", prompt: "slow", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "worker", prompt: "slow", run_in_background: true }, ctx);
     await w.until("settled");
     const [a, b] = await Promise.all([
       pi.call("send_message", { to: details.agentId, message: "m1" }, ctx),
@@ -84,7 +84,7 @@ describe("send_message", () => {
     const { w, pi, ctx } = setup({
       script: { byPrompt: { slow: [{ reply: "slow done" }, { holdSettle: 400 }] }, default: [{ reply: "got ${prompt}" }] },
     });
-    const { details } = await pi.call("agent", { description: "worker", prompt: "slow", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "worker", prompt: "slow", run_in_background: true }, ctx);
     await w.until("idle");
     const sent = await pi.call("send_message", { to: details.agentId, message: "more" }, ctx);
     expect(sent.details.running).toBe(false);
@@ -97,7 +97,7 @@ describe("send_message", () => {
 
   test("a message the child never answers before it dies resumes the agent instead of waiting forever", async () => {
     const { w, pi, ctx } = setup({ script: { byPrompt: { first: [{ mute: true }, { sleep: 600 }, { exit: 1 }] }, default: [{ reply: "got ${prompt}" }] } });
-    const { details } = await pi.call("agent", { description: "worker", prompt: "first", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "worker", prompt: "first", run_in_background: true }, ctx);
     await w.until("invocation");
     const sent = await pi.call("send_message", { to: details.agentId, message: "more" }, ctx);
     expect(sent.details.running).toBe(false);
@@ -107,7 +107,7 @@ describe("send_message", () => {
 
   test("a message waiting on a settling agent does not resume it after session_shutdown", async () => {
     const { w, pi, ctx } = setup({ script: { byPrompt: { slow: [{ reply: "slow done" }, { lingerAfterSettle: 2000 }] }, default: [{ sleep: 30000 }] } });
-    const { details } = await pi.call("agent", { description: "worker", prompt: "slow", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "worker", prompt: "slow", run_in_background: true }, ctx);
     await w.until("settled");
     const sent = pi.call("send_message", { to: details.agentId, message: "more" }, ctx).then(() => "resumed", (e) => e.message);
     await pi.emit("session_shutdown", { reason: "quit" }, ctx);
@@ -120,7 +120,7 @@ describe("send_message", () => {
 
   test("a message waiting on a settling agent is not delivered when stop_agent wins the race, and nothing starts after shutdown", async () => {
     const { w, pi, ctx } = setup({ script: { byPrompt: { slow: [{ reply: "slow done" }, { lingerAfterSettle: 2000 }] }, default: [{ sleep: 30000 }] } });
-    const { details } = await pi.call("agent", { description: "worker", prompt: "slow", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "worker", prompt: "slow", run_in_background: true }, ctx);
     await w.until("settled");
     const sent = pi.call("send_message", { to: details.agentId, message: "more" }, ctx).then(() => "resumed", (e) => e.message);
     const stopped = await pi.call("stop_agent", { id: details.agentId }, ctx);
@@ -130,14 +130,14 @@ describe("send_message", () => {
     expect((await listAgents(pi, ctx))[0].status).toBe("stopped");
 
     await pi.emit("session_shutdown", { reason: "quit" }, ctx);
-    const late = await pi.call("agent", { description: "late", prompt: "x", run_in_background: true }, ctx).catch((e) => e);
+    const late = await pi.call("Agent", { description: "late", prompt: "x", run_in_background: true }, ctx).catch((e) => e);
     expect(late).toBeInstanceOf(Error);
     expect(w.invocations()).toHaveLength(1);
   });
 
   test("a message the child rejects is an error, and the child keeps running", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ awaitMessage: 3000 }, { reply: "done" }] } });
-    const { details } = await pi.call("agent", { description: "worker", prompt: "x", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "worker", prompt: "x", run_in_background: true }, ctx);
     await w.until("invocation");
     const err = await pi.call("send_message", { to: details.agentId, message: "/reject-me" }, ctx).catch((e) => e);
     expect(err.message).toContain("did not take the message");
@@ -146,7 +146,7 @@ describe("send_message", () => {
 
   test("an unknown recipient is an error naming the known agents", async () => {
     const { pi, ctx } = setup();
-    const { details } = await pi.call("agent", { description: "known one", prompt: "x" }, ctx);
+    const { details } = await pi.call("Agent", { description: "known one", prompt: "x" }, ctx);
     const err = await pi.call("send_message", { to: "nobody", message: "hi" }, ctx).catch((e) => e);
     expect(err.message).toContain(`${details.agentId} (known one)`);
   });

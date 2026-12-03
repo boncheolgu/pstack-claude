@@ -358,7 +358,7 @@ export function piModelNamesSection(models) {
     `| Alias | ${columns.map(code).join(" | ")} |\n| --- |${" --- |".repeat(columns.length)}\n` +
     models.available.map((alias) => `| ${code(alias)} | ${columns.map((p) => code(tables[p][alias])).join(" | ")} |`).join("\n");
   return (
-    "Skills name models by the Claude aliases in their Models sections. On Pi, pass the alias as the `agent` " +
+    "Skills name models by the Claude aliases in their Models sections. On Pi, pass the alias as the `Agent` " +
     "tool's `model`. The table lists the catalog-compatible defaults for the provider the session's current model " +
     `comes from. Other providers use the ${code(fallback)} column.\n\n` +
     table +
@@ -366,12 +366,12 @@ export function piModelNamesSection(models) {
     `worker (${code(models.codex.worker)} for ${code(models.tiers.worker)}), or strongest model (${code(models.codex.strongest)} for ${code(models.tiers.strongest)}) ` +
     "in the session's model registry. When that model is absent, Pi uses the ID in the table." +
     "\n\nPi warns that Anthropic bills Claude used through Pi per token, as extra usage, even on a Claude subscription. " +
-    "Pi shows that warning only in interactive mode, never for the `pi --mode rpc` children the `agent` tool runs.\n\n" +
+    "Pi shows that warning only in interactive mode, never for the `pi --mode rpc` children the `Agent` tool runs.\n\n" +
     "A `pi models: opus=<provider/id>, sonnet=<provider/id>` line in the Pi override sheet points each alias " +
     "it names at another Pi model, whatever the session's provider. Add one when the session's provider has no " +
     `column above and Pi has no credentials for ${code(fallback)}, because each alias then resolves to an ${code(`${fallback}/*`)} ` +
-    `ID and the ${code("agent")} call fails with ${code(`No API key found for ${fallback}`)}. ` +
-    "The `agent` tool also takes a full " +
+    `ID and the ${code("Agent")} call fails with ${code(`No API key found for ${fallback}`)}. ` +
+    "The `Agent` tool also takes a full " +
     "`provider/id`, passed through unchanged, and `inherit-parent`, `auto`, or no `model` runs the child on the " +
     `parent's current model. Diverse-model panels (${panelSkills(models)}) ` +
     "stay diverse only while their aliases resolve to distinct models. If one model family is all you can reach, " +

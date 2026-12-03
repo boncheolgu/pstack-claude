@@ -7,7 +7,7 @@ import { listAgents, restore, useWorld, waitFor } from "./harness.mjs";
 const setup = useWorld();
 
 const lsStep = { toolStart: { name: "bash", args: { command: "ls   -la\n/tmp" } } };
-const launch = (pi, ctx, description = "watch me") => pi.call("agent", { description, prompt: "go", run_in_background: true }, ctx);
+const launch = (pi, ctx, description = "watch me") => pi.call("Agent", { description, prompt: "go", run_in_background: true }, ctx);
 const recordingUi = () => {
   const ui = { notices: [], statuses: [], notify: (text, level) => ui.notices.push({ text, level }), setStatus: (key, text) => ui.statuses.push({ key, text }) };
   return ui;
@@ -123,7 +123,7 @@ describe("status line", () => {
 
   test("shows an agent that send_message resumes after a reload, before any new agent call", async () => {
     const { w, pi, ctx } = setup({ script: { default: [lsStep, { sleep: 300 }, { reply: "done" }] } });
-    const { details } = await pi.call("agent", { description: "again", prompt: "go" }, ctx);
+    const { details } = await pi.call("Agent", { description: "again", prompt: "go" }, ctx);
     const ui = recordingUi();
     const reloaded = await restore(w, pi.entries, "reload", { hasUI: true, ui });
     await reloaded.call("send_message", { to: details.agentId, message: "more" }, ctx);
@@ -176,7 +176,7 @@ describe("/pstack-agents", () => {
   test("shows an ended agent with pi --export and no activity", async () => {
     const ui = recordingUi();
     const { pi, ctx } = setup({ script: { default: [lsStep, { reply: "done" }] }, ctx: { ui } });
-    await pi.call("agent", { description: "finished", prompt: "go" }, ctx);
+    await pi.call("Agent", { description: "finished", prompt: "go" }, ctx);
     const [{ sessionFile }] = await listAgents(pi, ctx);
     await run(pi, ctx);
 

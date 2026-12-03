@@ -7,7 +7,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { AgentRecord, EndedRecord } from "./agents.ts";
 import type { Activity } from "./child.ts";
 
-const NOTICE_TYPE = "pstack-agent";
+// Paseo's Subagents track reads completion notices of this type, as @tintinweb/pi-subagents sends them.
+const NOTICE_TYPE = "subagent-notification";
 export const OUTPUT_CAP_BYTES = 50 * 1024;
 
 export function truncateUtf8(text: string, cap: number): string {
@@ -24,7 +25,8 @@ function header({ agent, ...record }: EndedRecord, transcript: string | undefine
     const state = record.worktreeKept === false ? "no changes; removed" : `branch ${agent.worktree.branch}`;
     lines.push(`worktree: ${agent.worktree.path} (${state})`);
   }
-  if (transcript) lines.push(`transcript: ${transcript}`);
+  // Paseo reads the child's transcript from an "Output file:" line.
+  if (transcript) lines.push(`transcript: ${transcript}`, `Output file: ${transcript}`);
   return lines.join("\n");
 }
 
@@ -89,11 +91,25 @@ export function agentsReport(records: AgentRecord[], { transcriptOf, activityOf 
     .join("\n\n");
 }
 
+// Paseo's track reads "error" as failed and every status it does not know as still running.
+export function trackStatus(status: EndedRecord["status"]): string {
+  return status === "failed" ? "error" : status;
+}
+
 export function noticeOf(record: EndedRecord, transcript: string | undefined): Parameters<ExtensionAPI["sendMessage"]>[0] {
   return {
     customType: NOTICE_TYPE,
     content: `pstack agent finished.\n${header(record, transcript)}${record.outputFile ? `\nfull output: ${record.outputFile}` : ""}\n\n${report(record)}`,
     display: true,
-    details: { agentId: record.agent.id, status: record.status, exitCode: record.exitCode, outputFile: record.outputFile },
+    // id, status, description, and outputFile (the transcript) are the fields Paseo reads.
+    details: {
+      agentId: record.agent.id,
+      id: record.agent.id,
+      status: trackStatus(record.status),
+      description: record.agent.description,
+      exitCode: record.exitCode,
+      outputFile: transcript,
+      fullOutput: record.outputFile,
+    },
   };
 }

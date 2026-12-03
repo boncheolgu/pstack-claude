@@ -1,8 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 
-import { agentsReport, listing, resultText } from "./agent-text.ts";
-import { type AgentRunner, sessionFile } from "./agents.ts";
+import { agentsReport, listing, resultText, trackStatus } from "./agent-text.ts";
+import { type AgentRunner, sessionFile, waitForSessionFile } from "./agents.ts";
 import { loadAgentTypes } from "./agent-files.ts";
 import { type AgentDefinition, GENERAL_PURPOSE, type Settings } from "./config.ts";
 import { isForegroundWait } from "./sleep-wait.ts";
@@ -14,11 +14,10 @@ const agentParams = (types: Map<string, AgentDefinition>) => Type.Object(
   {
     description: Type.String({ description: "A short (3-5 word) description of the task" }),
     prompt: Type.String({ description: "The task for the agent to perform" }),
-    subagent_type: Type.Optional(
-      Type.String({
-        description: `Agent definition to run, one of:\n${[...types].map(typeLine).join("\n")}\nA name without the pstack: prefix, other than general-purpose, is an agent file in pstack-agents in the Pi agent directory, whose tools:, disallowedTools:, and isolation: fields are not applied.`,
-      }),
-    ),
+    // Required, as Paseo's Subagents track reads a launch only with a type; general-purpose is the default.
+    subagent_type: Type.String({
+        description: `Agent definition to run, one of:\n${[...types].map(typeLine).join("\n")}\nPass general-purpose when no other fits. A name without the pstack: prefix, other than general-purpose, is an agent file in pstack-agents in the Pi agent directory, whose tools:, disallowedTools:, and isolation: fields are not applied.`,
+    }),
     model: Type.Optional(
       Type.String({
         description:
@@ -75,7 +74,8 @@ export function registerAgentTools(pi: ExtensionAPI, runner: AgentRunner, settin
     if (typeof command === "string" && isForegroundWait(command)) return { block: true, reason: SLEEP_BLOCKED };
   });
   pi.registerTool({
-    name: "agent",
+    // Claude Code's name, which Paseo's Subagents track also reads (as @tintinweb/pi-subagents').
+    name: "Agent",
     label: "Agent",
     exposure: "model-only",
     description:
@@ -85,8 +85,10 @@ export function registerAgentTools(pi: ExtensionAPI, runner: AgentRunner, settin
     async execute(_id, params, signal, _onUpdate, ctx) {
       const started = runner.start(params, ctx);
       if (params.run_in_background) {
+        // Paseo follows the child's transcript from this line; Pi writes it after the first message.
+        const transcript = await waitForSessionFile(started.agent, signal);
         return {
-          content: [{ type: "text", text: `${JSON.stringify({ agentId: started.agent.id, status: "running" })}\n\n${BACKGROUND_NOTE}` }],
+          content: [{ type: "text", text: `${JSON.stringify({ agentId: started.agent.id, status: "running" })}${transcript ? `\nOutput file: ${transcript}` : ""}\n\n${BACKGROUND_NOTE}` }],
           details: { agentId: started.agent.id, status: "running" },
         };
       }
@@ -95,7 +97,7 @@ export function registerAgentTools(pi: ExtensionAPI, runner: AgentRunner, settin
       const record = await runner.wait(started.agent.id).finally(() => signal?.removeEventListener("abort", onAbort));
       return {
         content: [{ type: "text", text: resultText(record, sessionFile(record.agent)) }],
-        details: { agentId: record.agent.id, status: record.status },
+        details: { agentId: record.agent.id, status: trackStatus(record.status) },
         isError: record.status !== "completed",
       };
     },

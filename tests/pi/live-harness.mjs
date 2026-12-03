@@ -116,7 +116,7 @@ export class PiRpc {
   }
 
   notices(from = 0) {
-    return this.messages(from).filter((m) => m.role === "custom" && m.customType === "pstack-agent");
+    return this.messages(from).filter((m) => m.role === "custom" && m.customType === "subagent-notification");
   }
 
   toolResults(name, from = 0) {

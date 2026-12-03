@@ -446,7 +446,7 @@ suite("pstack on live pi", () => {
       expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({ code: 0, stderr: "" });
 
       const ends = events.filter((e) => e.type === "message_end").map((e) => e.message);
-      const noticeAt = ends.findIndex((m) => m.role === "custom" && m.customType === "pstack-agent");
+      const noticeAt = ends.findIndex((m) => m.role === "custom" && m.customType === "subagent-notification");
       expect(noticeAt).toBeGreaterThan(-1);
       const notice = ends[noticeAt];
       expect(notice.details.status).toBe("completed");

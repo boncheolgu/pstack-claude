@@ -16,7 +16,7 @@ function withAgents(files, options = {}) {
 }
 
 const run = async (pi, ctx, type, params = {}) => {
-  await pi.call("agent", { description: type, prompt: "x", subagent_type: type, ...params }, ctx);
+  await pi.call("Agent", { description: type, prompt: "x", subagent_type: type, ...params }, ctx);
 };
 
 describe("agent file defaults", () => {

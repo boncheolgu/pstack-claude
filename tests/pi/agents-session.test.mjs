@@ -17,7 +17,7 @@ const reusedBy = (proc) => ({ pid: proc.pid, pidStart: "another time" });
 describe("registry", () => {
   test("list_agents survives a reload through the persisted entries", async () => {
     const { w, pi, ctx } = setup();
-    const { details } = await pi.call("agent", { description: "remember me", prompt: "x", model: "haiku" }, ctx);
+    const { details } = await pi.call("Agent", { description: "remember me", prompt: "x", model: "haiku" }, ctx);
 
     const reloaded = await restore(w, pi.entries, "reload");
     const [listed] = await listAgents(reloaded, ctx);
@@ -37,7 +37,7 @@ describe("registry", () => {
 
   test("a restored agent whose process outlived its parent is killed, and an unrelated pid is left alone", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ spawn: "running" }, { sleep: 30000 }] } });
-    await pi.call("agent", { description: "orphan", prompt: "x", run_in_background: true }, ctx);
+    await pi.call("Agent", { description: "orphan", prompt: "x", run_in_background: true }, ctx);
     await w.until("grandchild");
     const stranger = w.spawn("sleep", ["30"], { detached: true });
     const entries = [...pi.entries, agentEntry(recordWith(pi.entries.at(-1).data, { agent: { id: "astranger" }, ...reusedBy(stranger) }))];
@@ -51,7 +51,7 @@ describe("registry", () => {
 
   test("a restored record whose pid now leads a dead-leader group of another process is left alone", async () => {
     const { w, pi, ctx } = setup();
-    await pi.call("agent", { description: "sound", prompt: "x" }, ctx);
+    await pi.call("Agent", { description: "sound", prompt: "x" }, ctx);
     const leader = w.spawn("sh", ["-c", "sleep 300 & exec sleep 0.1"], { detached: true });
     const parent = w.spawn("sleep", ["0.1"]);
     await Promise.all([exitOf(leader), exitOf(parent)]);
@@ -71,7 +71,7 @@ describe("registry", () => {
 
   test("a persisted record that does not match the schema is dropped at restore, and the rest load", async () => {
     const { w, pi, ctx } = setup();
-    const { details } = await pi.call("agent", { description: "sound", prompt: "x" }, ctx);
+    const { details } = await pi.call("Agent", { description: "sound", prompt: "x" }, ctx);
     const bad = [
       { agent: { id: "anoparent" }, status: "running", pid: 1 },
       { agent: { id: 7 }, status: "completed" },
@@ -241,7 +241,7 @@ describe("registry", () => {
 
   test("a restored agent whose recorded launcher pid now belongs to another live process is stopped, and its process is ended", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ sleep: 30000 }] } });
-    await pi.call("agent", { description: "theirs", prompt: "x", run_in_background: true }, ctx);
+    await pi.call("Agent", { description: "theirs", prompt: "x", run_in_background: true }, ctx);
     await w.until("invocation");
     const reusedParent = w.spawn("sleep", ["30"], { detached: true });
 
@@ -253,7 +253,7 @@ describe("registry", () => {
 
   test("a restored hc agent is left to its live launching pi, and once that pi is gone its terminal's program is ended", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ sleep: 30000 }] } });
-    await pi.call("agent", { description: "terminal", prompt: "x", run_in_background: true }, ctx);
+    await pi.call("Agent", { description: "terminal", prompt: "x", run_in_background: true }, ctx);
     await w.until("invocation");
     const program = w.invocations()[0].pid;
     const launcher = w.spawn("sleep", ["30"], { detached: true });
@@ -288,7 +288,7 @@ describe("registry", () => {
 
   test("a restored record whose own process is gone, or whose pid now belongs to another process, is stopped though the pid recorded as its launching pi is alive", async () => {
     const { w, pi, ctx } = setup();
-    await pi.call("agent", { description: "sound", prompt: "x" }, ctx);
+    await pi.call("Agent", { description: "sound", prompt: "x" }, ctx);
     const reusedParent = w.spawn("sleep", ["300"], { detached: true });
     const stranger = w.spawn("sleep", ["300"], { detached: true });
     const gone = w.spawn("sleep", ["0.1"]);
@@ -307,8 +307,8 @@ describe("registry", () => {
 
   test("session_shutdown stops every running agent without a notice, and a second shutdown is a no-op", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ spawn: "running" }, { sleep: 30000 }] } });
-    await pi.call("agent", { description: "one", prompt: "x", run_in_background: true }, ctx);
-    await pi.call("agent", { description: "two", prompt: "x", run_in_background: true }, ctx);
+    await pi.call("Agent", { description: "one", prompt: "x", run_in_background: true }, ctx);
+    await pi.call("Agent", { description: "two", prompt: "x", run_in_background: true }, ctx);
     await w.until("grandchild", 2);
 
     await pi.emit("session_shutdown", { reason: "quit" }, ctx);
@@ -359,14 +359,14 @@ describe("non-interactive settle", () => {
         script: { byPrompt: { fast: [{ sleep: 150 }, { reply: "fast done" }], slow: [{ sleep: 700 }, { reply: "slow done" }] } },
         ctx: { mode },
       });
-      const fast = (await pi.call("agent", { description: "fast", prompt: "fast", run_in_background: true }, ctx)).details.agentId;
-      const slow = (await pi.call("agent", { description: "slow", prompt: "slow", run_in_background: true }, ctx)).details.agentId;
+      const fast = (await pi.call("Agent", { description: "fast", prompt: "fast", run_in_background: true }, ctx)).details.agentId;
+      const slow = (await pi.call("Agent", { description: "slow", prompt: "slow", run_in_background: true }, ctx)).details.agentId;
 
       const turns = await settleLoop(pi, ctx);
 
       expect(turns.map((t) => t.map(({ message }) => message.details.agentId))).toEqual([[fast], [slow]]);
       for (const [{ message, options }] of turns) {
-        expect(message.customType).toBe("pstack-agent");
+        expect(message.customType).toBe("subagent-notification");
         expect(options).toEqual({ triggerTurn: true, deliverAs: "steer" });
       }
       expect(turns[1][0].message.content).toContain("slow done");
@@ -377,7 +377,7 @@ describe("non-interactive settle", () => {
   for (const mode of ["tui", "rpc"]) {
     test(`in ${mode} mode the main session's settle does not wait for a running agent`, async () => {
       const { pi, ctx } = setup({ script: { default: [{ sleep: 5000 }] }, ctx: { mode } });
-      await pi.call("agent", { description: "long", prompt: "x", run_in_background: true }, ctx);
+      await pi.call("Agent", { description: "long", prompt: "x", run_in_background: true }, ctx);
 
       expect(await settleLoop(pi, ctx)).toEqual([]);
       expect((await listAgents(pi, ctx))[0].status).toBe("running");
@@ -386,7 +386,7 @@ describe("non-interactive settle", () => {
 
   test("a child agent (rpc, depth 1) holds its settle for its own background agents, since its parent closes stdin once it settles", async () => {
     const { pi, ctx } = setup({ script: { default: [{ sleep: 150 }, { reply: "grandchild done" }] }, settings: { depth: 1 }, ctx: { mode: "rpc" } });
-    await pi.call("agent", { description: "g", prompt: "x", run_in_background: true }, ctx);
+    await pi.call("Agent", { description: "g", prompt: "x", run_in_background: true }, ctx);
     const turns = await settleLoop(pi, ctx);
     expect(turns).toHaveLength(1);
     expect(turns[0][0].message.content).toContain("grandchild done");
@@ -395,7 +395,7 @@ describe("non-interactive settle", () => {
   test("a message from the parent ends a child's settle hold while its background agent still runs", async () => {
     let pending = false;
     const { pi, ctx } = setup({ script: { default: [{ sleep: 5000 }] }, settings: { depth: 1 }, ctx: { mode: "rpc", pending: () => pending } });
-    await pi.call("agent", { description: "long", prompt: "x", run_in_background: true }, ctx);
+    await pi.call("Agent", { description: "long", prompt: "x", run_in_background: true }, ctx);
 
     let released = false;
     const hold = pi.emit("agent_before_settle", { entries: [], continue: false, outcome: "completed" }, ctx).then(() => (released = true));

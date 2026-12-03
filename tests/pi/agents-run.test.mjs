@@ -11,7 +11,7 @@ const setup = useWorld();
 describe("agent tool", () => {
   test("foreground waits, returns the final text and agentId, and runs the exact child command", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ reply: "draft" }, { reply: "final answer" }] } });
-    const result = await pi.call("agent", { description: "write it", prompt: "-do it" }, ctx);
+    const result = await pi.call("Agent", { description: "write it", prompt: "-do it" }, ctx);
 
     const [inv] = w.invocations();
     const id = result.details.agentId;
@@ -45,21 +45,24 @@ describe("agent tool", () => {
       aliveAtNotice = alive(pi.entries.at(-1).data.pid);
       send(m, o);
     };
-    const result = await pi.call("agent", { description: "bg job", prompt: "go", run_in_background: true }, ctx);
+    const result = await pi.call("Agent", { description: "bg job", prompt: "go", run_in_background: true }, ctx);
     const id = result.details.agentId;
-    const [json, note] = resultText(result).split("\n\n");
+    const [head, note] = resultText(result).split("\n\n");
+    const [json, transcriptLine] = head.split("\n");
     expect(JSON.parse(json)).toEqual({ agentId: id, status: "running" });
     expect(note).toContain("You will be notified automatically when it completes.");
 
     const listed = await listAgents(pi, ctx);
     expect(listed[0]).toMatchObject({ id, status: "running", description: "bg job" });
+    // Paseo's Subagents track follows the child from this line.
+    expect(transcriptLine).toBe(`Output file: ${listed[0].sessionFile}`);
     expect(alive(listed[0].pid)).toBe(true);
     expect(pi.messages).toEqual([]);
 
     await waitFor(() => pi.messages.length === 1);
     const [{ message, options }] = pi.messages;
     expect(options).toEqual({ triggerTurn: true, deliverAs: "steer" });
-    expect(message.customType).toBe("pstack-agent");
+    expect(message.customType).toBe("subagent-notification");
     expect(message.display).toBe(true);
     expect(message.content).toContain(`agentId: ${id}`);
     expect(message.content).toContain("status: completed");
@@ -71,7 +74,7 @@ describe("agent tool", () => {
 
   test("list_agents and the completion notice name the child's transcript, and a resume lists the same path", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ sleep: 300 }, { reply: "done" }] } });
-    const { details } = await pi.call("agent", { description: "watch me", prompt: "go", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "watch me", prompt: "go", run_in_background: true }, ctx);
     await waitFor(async () => (await listAgents(pi, ctx))[0].sessionFile && w.invocations().length === 1);
     const [running] = await listAgents(pi, ctx);
     const [inv] = w.invocations();
@@ -89,8 +92,8 @@ describe("agent tool", () => {
 
   test("list_agents names no transcript for an agent whose file is not written, even beside another agent's", async () => {
     const { w, pi, ctx } = setup();
-    await pi.call("agent", { description: "no file", prompt: "go" }, ctx);
-    await pi.call("agent", { description: "sibling", prompt: "go" }, ctx);
+    await pi.call("Agent", { description: "no file", prompt: "go" }, ctx);
+    await pi.call("Agent", { description: "sibling", prompt: "go" }, ctx);
     const sessionDir = flag(w.invocations()[0], "--session-dir");
     rmSync(join(sessionDir, readdirSync(sessionDir).find((n) => n.endsWith(`_${flag(w.invocations()[0], "--session-id")}.jsonl`))));
 
@@ -100,6 +103,24 @@ describe("agent tool", () => {
 
     rmSync(sessionDir, { recursive: true });
     expect((await listAgents(pi, ctx)).map((a) => a.sessionFile)).toEqual([undefined, undefined]);
+  });
+
+  // Paseo's Subagents track reads @tintinweb/pi-subagents' shape: an "Output file:" line naming the
+  // child's transcript, and a notice whose details carry id, status ("error" when failed), and outputFile.
+  test("results and notices carry the transcript and status in the shape Paseo's Subagents track reads", async () => {
+    const { pi, ctx } = setup({ script: { byPrompt: { ok: [{ reply: "fine" }], crash: [{ error: "provider exploded" }] } } });
+    const fg = await pi.call("Agent", { description: "fg", prompt: "ok", subagent_type: "general-purpose" }, ctx);
+    const [fgListed] = await listAgents(pi, ctx);
+    expect(resultText(fg)).toContain(`\nOutput file: ${fgListed.sessionFile}\n`);
+    expect(fg.details).toEqual({ agentId: fgListed.id, status: "completed" });
+
+    await pi.call("Agent", { description: "bg", prompt: "crash", subagent_type: "general-purpose", run_in_background: true }, ctx);
+    await waitFor(() => pi.messages.length === 1);
+    const [{ message }] = pi.messages;
+    const bgListed = (await listAgents(pi, ctx)).find((a) => a.description === "bg");
+    expect(message.customType).toBe("subagent-notification");
+    expect(message.details).toMatchObject({ id: bgListed.id, agentId: bgListed.id, status: "error", description: "bg", outputFile: bgListed.sessionFile });
+    expect(message.content).toContain(`Output file: ${bgListed.sessionFile}`);
   });
 
   test("an errored last message, a run without a final message, or a non-zero exit is failed, with the error in the notice", async () => {
@@ -114,7 +135,7 @@ describe("agent tool", () => {
       },
     });
     for (const prompt of ["crash", "silent", "died", "recovered"]) {
-      await pi.call("agent", { description: prompt, prompt, run_in_background: true }, ctx);
+      await pi.call("Agent", { description: prompt, prompt, run_in_background: true }, ctx);
     }
     await waitFor(() => pi.messages.length === 4);
     const byDesc = Object.fromEntries(pi.messages.map(({ message }) => [message.content.match(/description: (\w+)/)[1], message]));
@@ -132,14 +153,14 @@ describe("agent tool", () => {
 
   test("a prompt an extension command consumes ends the agent as failed instead of waiting for a run that never starts", async () => {
     const { pi, ctx } = setup();
-    const result = await pi.call("agent", { description: "cmd", prompt: "/hello there" }, ctx);
-    expect(result.details.status).toBe("failed");
+    const result = await pi.call("Agent", { description: "cmd", prompt: "/hello there" }, ctx);
+    expect(result.details.status).toBe("error");
     expect(resultText(result)).toContain("extension command");
   });
 
   test("a child that settles but never exits after stdin closes is ended, and its reply still counts as completed", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ reply: "done" }, { lingerAfterSettle: 60000 }] } });
-    const result = await pi.call("agent", { description: "x", prompt: "p" }, ctx);
+    const result = await pi.call("Agent", { description: "x", prompt: "p" }, ctx);
     expect(result.details.status).toBe("completed");
     expect(resultText(result)).toContain("done");
     expect(alive(w.invocations()[0].pid)).toBe(false);
@@ -148,7 +169,7 @@ describe("agent tool", () => {
   test("a process a finished bash command left in the background outlives the agent, as on pi, and does not delay its result", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ spawn: "background" }, { reply: "ok" }] } });
     const started = Date.now();
-    const result = await pi.call("agent", { description: "x", prompt: "p" }, ctx);
+    const result = await pi.call("Agent", { description: "x", prompt: "p" }, ctx);
     expect(result.details.status).toBe("completed");
     expect(Date.now() - started).toBeLessThan(w.settings.exitGraceMs);
     await sleep(100);
@@ -157,7 +178,7 @@ describe("agent tool", () => {
 
   test("a clean exit sends no signal to the child's process group", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ spawn: "ingroup" }, { reply: "ok" }] } });
-    const result = await pi.call("agent", { description: "x", prompt: "p" }, ctx);
+    const result = await pi.call("Agent", { description: "x", prompt: "p" }, ctx);
     await sleep(100);
     expect(result.details.status).toBe("completed");
     expect(alive(w.logged("grandchild")[0].pid)).toBe(true);
@@ -166,7 +187,7 @@ describe("agent tool", () => {
   test("a process holding the child's pipes after it exited delays the result by the close timer only", async () => {
     const { pi, ctx } = setup({ script: { default: [{ spawn: "holding-pipes" }, { sleep: 300 }, { reply: "ok" }] } });
     const started = Date.now();
-    const result = await pi.call("agent", { description: "x", prompt: "p" }, ctx);
+    const result = await pi.call("Agent", { description: "x", prompt: "p" }, ctx);
     const elapsed = Date.now() - started;
     expect(result.details.status).toBe("completed");
     expect(elapsed).toBeGreaterThan(1500);
@@ -175,7 +196,7 @@ describe("agent tool", () => {
 
   test("a dialog the child opens is cancelled so its run goes on, and a notify gets no response", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ askUser: true }, { reply: "went on" }] } });
-    const result = await pi.call("agent", { description: "x", prompt: "p" }, ctx);
+    const result = await pi.call("Agent", { description: "x", prompt: "p" }, ctx);
     expect(result.details.status).toBe("completed");
     expect(resultText(result)).toContain("went on");
     const [inv] = w.invocations();
@@ -192,14 +213,14 @@ describe("agent tool", () => {
       { type: "extension_ui_request", method: "select" },
     ];
     const { pi, ctx } = setup({ script: { default: [{ raw: lines.map((l) => `${JSON.stringify(l)}\n`).join("") }, { reply: "ok" }] } });
-    const result = await pi.call("agent", { description: "x", prompt: "p" }, ctx);
+    const result = await pi.call("Agent", { description: "x", prompt: "p" }, ctx);
     expect(result.details.status).toBe("completed");
     expect(resultText(result)).toContain("ok");
   });
 
   test("a stdout line that is valid JSON but not an object is skipped", async () => {
     const { pi, ctx } = setup({ script: { default: [{ raw: "null\n42\n\"text\"\n" }, { reply: "ok" }] } });
-    const result = await pi.call("agent", { description: "x", prompt: "p" }, ctx);
+    const result = await pi.call("Agent", { description: "x", prompt: "p" }, ctx);
     expect(result.details.status).toBe("completed");
     expect(resultText(result)).toContain("ok");
   });
@@ -207,15 +228,15 @@ describe("agent tool", () => {
   test("a run whose last assistant message has no text is failed, with the earlier text and the stop reason", async () => {
     const cutOff = { type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "t", name: "bash", arguments: {} }], stopReason: "length", timestamp: 1 } };
     const { pi, ctx } = setup({ script: { default: [{ reply: "Let me look at the files." }, { raw: `${JSON.stringify(cutOff)}\n` }] } });
-    const result = await pi.call("agent", { description: "x", prompt: "p" }, ctx);
-    expect(result.details.status).toBe("failed");
+    const result = await pi.call("Agent", { description: "x", prompt: "p" }, ctx);
+    expect(result.details.status).toBe("error");
     expect(resultText(result)).toContain("Let me look at the files.");
     expect(resultText(result)).toContain("length");
   });
 
   test("final text survives U+2028 inside a JSON string", async () => {
     const { pi, ctx } = setup({ script: { default: [{ reply: "line one line two" }] } });
-    const result = await pi.call("agent", { description: "sep", prompt: "x" }, ctx);
+    const result = await pi.call("Agent", { description: "sep", prompt: "x" }, ctx);
     expect(resultText(result)).toContain("line one line two");
     expect(result.details.status).toBe("completed");
   });
@@ -224,21 +245,21 @@ describe("agent tool", () => {
     // Three-byte characters: the cap falls inside one, so the cut must back off.
     const big = "€".repeat(40 * 1024);
     const { w, pi, ctx } = setup({ script: { default: [{ reply: big }] } });
-    await pi.call("agent", { description: "big", prompt: "x", run_in_background: true }, ctx);
+    await pi.call("Agent", { description: "big", prompt: "x", run_in_background: true }, ctx);
     await waitFor(() => pi.messages.length === 1);
     const { content, details } = pi.messages[0].message;
-    expect(dirname(details.outputFile)).toBe(join(w.agentDir, "pstack", "parent-session", "agents"));
-    expect(basename(details.outputFile)).toMatch(new RegExp(`^${details.agentId}\\.\\d+\\.out\\.md$`));
-    expect(content).toContain(`full output: ${details.outputFile}`);
+    expect(dirname(details.fullOutput)).toBe(join(w.agentDir, "pstack", "parent-session", "agents"));
+    expect(basename(details.fullOutput)).toMatch(new RegExp(`^${details.agentId}\\.\\d+\\.out\\.md$`));
+    expect(content).toContain(`full output: ${details.fullOutput}`);
     expect(Buffer.byteLength(content)).toBeLessThan(51 * 1024);
     expect(content).not.toContain("�");
-    expect(readFileSync(details.outputFile, "utf8")).toBe(big);
+    expect(readFileSync(details.fullOutput, "utf8")).toBe(big);
   });
 
   test("a persisted record keeps capped text and the full output's path", async () => {
     const big = "x".repeat(80 * 1024);
     const { pi, ctx } = setup({ script: { default: [{ reply: big }] } });
-    await pi.call("agent", { description: "big", prompt: "x", run_in_background: true }, ctx);
+    await pi.call("Agent", { description: "big", prompt: "x", run_in_background: true }, ctx);
     await waitFor(() => pi.messages.length === 1);
     const last = pi.entries.at(-1).data;
     expect(last.status).toBe("completed");
@@ -248,11 +269,11 @@ describe("agent tool", () => {
 
   test("a resumed run over 50 KB keeps its full output in its own file, so the file an earlier notice names still holds that run's output", async () => {
     const { pi, ctx } = setup({ script: { default: [{ reply: `RUN:\${prompt} ${"x".repeat(60 * 1024)}` }] } });
-    await pi.call("agent", { description: "big", prompt: "first", run_in_background: true }, ctx);
+    await pi.call("Agent", { description: "big", prompt: "first", run_in_background: true }, ctx);
     await waitFor(() => pi.messages.length === 1);
     await pi.call("send_message", { to: "big", message: "second" }, ctx);
     await waitFor(() => pi.messages.length === 2);
-    const [first, second] = pi.messages.map((m) => m.message.details.outputFile);
+    const [first, second] = pi.messages.map((m) => m.message.details.fullOutput);
     expect(second).not.toBe(first);
     expect(readFileSync(first, "utf8").slice(0, 10)).toBe("RUN:first ");
     expect(readFileSync(second, "utf8").slice(0, 11)).toBe("RUN:second ");
@@ -260,7 +281,7 @@ describe("agent tool", () => {
 
   test("an agent whose oversized output cannot be saved still ends, reports once, and can be stopped and messaged", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ sleep: 400 }, { reply: "x".repeat(80 * 1024) }] } });
-    const id = (await pi.call("agent", { description: "big", prompt: "x", run_in_background: true }, ctx)).details.agentId;
+    const id = (await pi.call("Agent", { description: "big", prompt: "x", run_in_background: true }, ctx)).details.agentId;
     await w.until("invocation");
     const { pid } = w.invocations()[0];
     rmSync(join(w.agentDir, "pstack"), { recursive: true, force: true });
@@ -279,7 +300,7 @@ describe("agent tool", () => {
 describe("stop_agent", () => {
   test("ends the child and the bash command it has running, not a process a finished command left behind, and reports stopped once the child has exited", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ spawn: "running" }, { spawn: "background" }, { sleep: 30000 }, { reply: "never" }] } });
-    const { details } = await pi.call("agent", { description: "long", prompt: "x", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "long", prompt: "x", run_in_background: true }, ctx);
     await w.until("grandchild", 2);
     const pid = w.invocations()[0].pid;
     const spawned = (as) => w.logged("grandchild").find((r) => r.as === as).pid;
@@ -298,7 +319,7 @@ describe("stop_agent", () => {
   test("escalates to SIGKILL when the child ignores SIGTERM", async () => {
     // Muted, so the abort cannot end the run and let the child exit before the SIGTERM lands.
     const { w, pi, ctx } = setup({ script: { default: [{ ignoreSigterm: true }, { mute: true }, { sleep: 30000 }] } });
-    const { details } = await pi.call("agent", { description: "stubborn", prompt: "x", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "stubborn", prompt: "x", run_in_background: true }, ctx);
     await w.until("ignoring-sigterm");
     const started = Date.now();
     const result = await pi.call("stop_agent", { id: details.agentId }, ctx);
@@ -314,7 +335,7 @@ describe("stop_agent", () => {
       script: { default: [{ ignoreSigterm: true }, { mute: true }, { sleep: 30000 }] },
       settings: { killGraceMs, exitGraceMs: 200 },
     });
-    const { details } = await pi.call("agent", { description: "stubborn", prompt: "x", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "stubborn", prompt: "x", run_in_background: true }, ctx);
     await w.until("ignoring-sigterm");
     const started = Date.now();
     await pi.call("stop_agent", { id: details.agentId }, ctx);
@@ -326,7 +347,7 @@ describe("stop_agent", () => {
   test("a stop returns once the child has exited, without waiting out the kill grace for a group member that ignores SIGTERM", async () => {
     const killGraceMs = 3000;
     const { w, pi, ctx } = setup({ script: { default: [{ spawn: "deaf" }, { sleep: 30000 }] }, settings: { killGraceMs } });
-    const { details } = await pi.call("agent", { description: "x", prompt: "p", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "x", prompt: "p", run_in_background: true }, ctx);
     await w.until("grandchild");
     // The shell needs a moment to install its trap before the signal lands.
     await sleep(200);
@@ -348,8 +369,8 @@ describe("stop_agent", () => {
         },
       },
     });
-    const quiet = (await pi.call("agent", { description: "quiet", prompt: "quiet", run_in_background: true }, ctx)).details.agentId;
-    const chatty = (await pi.call("agent", { description: "chatty", prompt: "chatty", run_in_background: true }, ctx)).details.agentId;
+    const quiet = (await pi.call("Agent", { description: "quiet", prompt: "quiet", run_in_background: true }, ctx)).details.agentId;
+    const chatty = (await pi.call("Agent", { description: "chatty", prompt: "chatty", run_in_background: true }, ctx)).details.agentId;
     await waitFor(() => w.invocations().length === 2 && w.logged("reply").length > 0);
     await pi.call("stop_agent", { id: quiet }, ctx);
     await pi.call("stop_agent", { id: chatty }, ctx);
@@ -364,7 +385,7 @@ describe("stop_agent", () => {
 
   test("a stop that lands after the child exited, while a process still holds its pipes, signals nothing", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ spawn: "holding-pipes" }, { sleep: 300 }, { reply: "ok" }] } });
-    const { details } = await pi.call("agent", { description: "x", prompt: "p", run_in_background: true }, ctx);
+    const { details } = await pi.call("Agent", { description: "x", prompt: "p", run_in_background: true }, ctx);
     await w.until("settled");
     const pid = w.invocations()[0].pid;
     await waitFor(() => !alive(pid));
@@ -378,7 +399,7 @@ describe("stop_agent", () => {
 
   test("stopping an exited agent reports its final status unchanged", async () => {
     const { pi, ctx } = setup();
-    const { details } = await pi.call("agent", { description: "quick", prompt: "x" }, ctx);
+    const { details } = await pi.call("Agent", { description: "quick", prompt: "x" }, ctx);
     const result = await pi.call("stop_agent", { id: details.agentId }, ctx);
     expect(JSON.parse(resultText(result)).status).toBe("completed");
   });
@@ -386,7 +407,7 @@ describe("stop_agent", () => {
   test("a foreground agent stops when the tool call is aborted", async () => {
     const { w, pi, ctx } = setup({ script: { default: [{ sleep: 30000 }] } });
     const controller = new AbortController();
-    const pending = pi.call("agent", { description: "fg", prompt: "x" }, ctx, controller.signal);
+    const pending = pi.call("Agent", { description: "fg", prompt: "x" }, ctx, controller.signal);
     await w.until("invocation");
     controller.abort();
     const result = await pending;

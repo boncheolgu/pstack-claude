@@ -13,7 +13,7 @@ const only = (a, b) => a.filter((name) => !b.includes(name)).sort();
 test("pi agent tools: off drops exactly the four agent tools and /pstack-agents", () => {
   const on = registered("bug-fix: opus\n");
   const off = registered("bug-fix: opus\npi agent tools: off\n");
-  expect(only(on.tools, off.tools)).toEqual(["agent", "list_agents", "send_message", "stop_agent"]);
+  expect(only(on.tools, off.tools)).toEqual(["Agent", "list_agents", "send_message", "stop_agent"]);
   expect(only(on.commands, off.commands)).toEqual(["pstack-agents"]);
   expect(only(off.tools, on.tools)).toEqual([]);
   expect(only(off.commands, on.commands)).toEqual([]);

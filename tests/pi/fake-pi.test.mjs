@@ -15,7 +15,7 @@ describe("fake pi script", () => {
   ]) {
     test(`a step with ${name} ends the fake before it plays anything`, async () => {
       const { w, pi, ctx } = setup({ script: { default: [step] } });
-      const result = await pi.call("agent", { description: "bad", prompt: "x" }, ctx).catch((e) => e);
+      const result = await pi.call("Agent", { description: "bad", prompt: "x" }, ctx).catch((e) => e);
       expect(result instanceof Error ? result.message : resultText(result)).toContain(`fake-pi: ${problem}`);
       expect(w.invocations()).toEqual([]);
     });

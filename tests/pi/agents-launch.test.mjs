@@ -13,7 +13,7 @@ describe("agent tool", () => {
   test("a tool's prompt snippet does not repeat the name Pi already prints before it", () => {
     const { pi } = setup();
     const snippets = [...pi.tools.values()].filter((t) => t.promptSnippet);
-    expect(snippets.map((t) => t.name)).toContain("agent");
+    expect(snippets.map((t) => t.name)).toContain("Agent");
     for (const t of snippets) expect(t.promptSnippet.toLowerCase().startsWith(`${t.name}:`)).toBe(false);
   });
 
@@ -21,7 +21,7 @@ describe("agent tool", () => {
     const { pi } = setup();
     const exposures = Object.fromEntries([...pi.tools.values()].map((t) => [t.name, t.exposure]));
     expect(exposures).toEqual({
-      agent: "model-only",
+      Agent: "model-only",
       send_message: "model-only",
       list_agents: "model-only",
       stop_agent: "model-only",
@@ -32,12 +32,12 @@ describe("agent tool", () => {
 
   test("readonly runs the child without the edit and write tools", async () => {
     const { w, pi, ctx } = setup();
-    await pi.call("agent", { description: "r", prompt: "x", readonly: true }, ctx);
-    await pi.call("agent", { description: "w", prompt: "x" }, ctx);
+    await pi.call("Agent", { description: "r", prompt: "x", readonly: true }, ctx);
+    await pi.call("Agent", { description: "w", prompt: "x" }, ctx);
     const [ro, rw] = w.invocations();
     expect(flag(ro, "--exclude-tools")).toBe("edit,write");
     expect(flag(rw, "--exclude-tools")).toBeNull();
-    expect(pi.tools.get("agent").parameters.properties.readonly.type).toBe("boolean");
+    expect(pi.tools.get("Agent").parameters.properties.readonly.type).toBe("boolean");
   });
 
   test("agents nest at most three layers below the main session, as on Claude Code", async () => {
@@ -45,13 +45,13 @@ describe("agent tool", () => {
     const excludedAt = async (depth, params = {}) => {
       const pi = fakePi();
       install(pi.api, { ...w.settings, depth });
-      await pi.call("agent", { description: "d", prompt: "x", ...params }, fakeCtx({ cwd: w.cwd }));
+      await pi.call("Agent", { description: "d", prompt: "x", ...params }, fakeCtx({ cwd: w.cwd }));
       return flag(w.invocations().at(-1), "--exclude-tools");
     };
     expect(await excludedAt(0)).toBeNull();
     expect(await excludedAt(1)).toBeNull();
-    expect(await excludedAt(2)).toBe("agent");
-    expect(await excludedAt(2, { readonly: true })).toBe("edit,write,agent");
+    expect(await excludedAt(2)).toBe("Agent");
+    expect(await excludedAt(2, { readonly: true })).toBe("edit,write,Agent");
   });
 
   test("every pstack agent type reaches its child with its own agent file as the system prompt", async () => {
@@ -60,13 +60,13 @@ describe("agent tool", () => {
       "pstack:poteto-agent": "agents/poteto-agent.md",
       "pstack:comment-sicko": "agents/comment-sicko.md",
     };
-    for (const type of Object.keys(files)) await pi.call("agent", { description: type, prompt: "x", subagent_type: type }, ctx);
+    for (const type of Object.keys(files)) await pi.call("Agent", { description: type, prompt: "x", subagent_type: type }, ctx);
     expect(w.invocations().map((inv) => inv.systemPrompt)).toEqual(Object.values(files).map(agentBody));
   });
 
   test("unknown subagent_type is an error listing every valid type", async () => {
     const { w, pi, ctx } = setup();
-    const err = await pi.call("agent", { description: "x", prompt: "x", subagent_type: "poteto-agent" }, ctx).catch((e) => e);
+    const err = await pi.call("Agent", { description: "x", prompt: "x", subagent_type: "poteto-agent" }, ctx).catch((e) => e);
     expect(err.message).toContain('Unknown subagent_type "poteto-agent"');
     for (const t of ["general-purpose", "pstack:poteto-agent", "pstack:comment-sicko"]) {
       expect(err.message).toContain(t);
@@ -81,7 +81,7 @@ describe("agent tool", () => {
     writeFileSync(join(w.agentDir, "pstack-agents", "scout.md"), "---\ndescription: Finds files fast.\n---\nScout.\n");
     writeFileSync(join(w.agentDir, "pstack-agents", "plain.md"), "Plain.\n");
     const pi = await restore(w, []);
-    const lines = pi.tools.get("agent").parameters.properties.subagent_type.description.split("\n");
+    const lines = pi.tools.get("Agent").parameters.properties.subagent_type.description.split("\n");
     const pluginLines = readdirSync(join(pluginRoot, "agents"))
       .filter((f) => f.endsWith(".md"))
       .map((f) => `- pstack:${f.slice(0, -3)}: ${/^description: (.*)$/m.exec(readFileSync(join(pluginRoot, "agents", f), "utf8"))[1]}`);
@@ -96,11 +96,11 @@ describe("agent tool", () => {
     writeFileSync(join(dir, "literal.md"), "---\nname: literal\ndescription: |\n  Use when X.\n\n  Then Y.\neffort: low\n---\nL.\n");
     writeFileSync(join(dir, "folded.md"), "---\ndescription: >-\n  Reviews code\n  for bugs.\n\n  Says why.\nmodel: gw/folded\n---\nF.\n");
     const pi = await restore(w, []);
-    const { description } = pi.tools.get("agent").parameters.properties.subagent_type;
+    const { description } = pi.tools.get("Agent").parameters.properties.subagent_type;
     expect(description).toContain("\n- folded: Reviews code for bugs.\nSays why.\n");
     expect(description).toContain("\n- literal: Use when X.\n\nThen Y.\n");
-    await pi.call("agent", { description: "l", prompt: "x", subagent_type: "literal" }, ctx);
-    await pi.call("agent", { description: "f", prompt: "x", subagent_type: "folded" }, ctx);
+    await pi.call("Agent", { description: "l", prompt: "x", subagent_type: "literal" }, ctx);
+    await pi.call("Agent", { description: "f", prompt: "x", subagent_type: "folded" }, ctx);
     expect(w.invocations().map((inv) => [flag(inv, "--thinking"), flag(inv, "--model")])).toEqual([["low", "anthropic/parent-model"], ["medium", "gw/folded"]]);
   });
 
@@ -118,22 +118,22 @@ describe("agent tool", () => {
     writeFileSync(join(dir, "repeated-list.md"), "---\ntools:\n- Read\n- Grep\ndescription: Repeated list\ntools: Bash\n---\nRL.\n");
     writeFileSync(join(dir, "broken.md"), "---\ndescription: |\n Use for a\n  b: c\neffort: [low\n---\nB.\n");
     const pi = await restore(w, []);
-    const lines = pi.tools.get("agent").parameters.properties.subagent_type.description.split("\n");
+    const lines = pi.tools.get("Agent").parameters.properties.subagent_type.description.split("\n");
     expect(lines).toEqual(
       expect.arrayContaining(["- commented: Commented", '- escaped: Use for "x" words', "- colon: Use for a: b # not a comment", '- quoted-word: "Sharpen" a prompt: use when asked', "- tabbed: Tabbed", "- repeated: Repeated value", "- repeated-block: Repeated block", "- repeated-list: Repeated list"]),
     );
     expect(lines.filter((line) => line.startsWith("- broken"))).toEqual([]);
-    await pi.call("agent", { description: "c", prompt: "x", subagent_type: "commented" }, ctx);
-    await pi.call("agent", { description: "k", prompt: "x", subagent_type: "colon" }, ctx);
-    await pi.call("agent", { description: "r", prompt: "x", subagent_type: "repeated-block" }, ctx);
+    await pi.call("Agent", { description: "c", prompt: "x", subagent_type: "commented" }, ctx);
+    await pi.call("Agent", { description: "k", prompt: "x", subagent_type: "colon" }, ctx);
+    await pi.call("Agent", { description: "r", prompt: "x", subagent_type: "repeated-block" }, ctx);
     expect(w.invocations().map((inv) => [flag(inv, "--thinking"), flag(inv, "--model")])).toEqual([["low", "anthropic/parent-model"], ["medium", "gw/colon"], ["medium", "gw/repeated"]]);
   });
 
   test("the effort parameter passes --thinking to any agent type, keeps a pstack agent's body as a 0600 system prompt file, and no effort runs at the parent's level", async () => {
     const { w, pi, ctx } = setup();
-    await pi.call("agent", { description: "e", prompt: "x", subagent_type: "general-purpose", effort: "xhigh" }, ctx);
-    await pi.call("agent", { description: "p", prompt: "x", subagent_type: "pstack:poteto-agent", effort: "high" }, ctx);
-    await pi.call("agent", { description: "g", prompt: "x", subagent_type: "general-purpose" }, ctx);
+    await pi.call("Agent", { description: "e", prompt: "x", subagent_type: "general-purpose", effort: "xhigh" }, ctx);
+    await pi.call("Agent", { description: "p", prompt: "x", subagent_type: "pstack:poteto-agent", effort: "high" }, ctx);
+    await pi.call("Agent", { description: "g", prompt: "x", subagent_type: "general-purpose" }, ctx);
     const [effort, poteto, general] = w.invocations();
 
     expect(flag(effort, "--thinking")).toBe("xhigh");
@@ -147,7 +147,7 @@ describe("agent tool", () => {
 
   test("an unknown effort is an error naming the valid levels, and no child starts or state is written", async () => {
     const { w, pi, ctx } = setup();
-    const err = await pi.call("agent", { description: "x", prompt: "x", effort: "turbo" }, ctx).catch((e) => e);
+    const err = await pi.call("Agent", { description: "x", prompt: "x", effort: "turbo" }, ctx).catch((e) => e);
     expect(err.message).toContain('effort "turbo" is not one of low, medium, high, xhigh, max');
     expect(w.invocations()).toEqual([]);
     expect(existsSync(join(w.agentDir, "pstack", "parent-session"))).toBe(false);
@@ -155,7 +155,7 @@ describe("agent tool", () => {
 
   test("a resume whose system prompt file is gone writes it again, since pi would append the missing path as the prompt text", async () => {
     const { w, pi, ctx } = setup();
-    await pi.call("agent", { description: "p", prompt: "first", subagent_type: "pstack:poteto-agent" }, ctx);
+    await pi.call("Agent", { description: "p", prompt: "first", subagent_type: "pstack:poteto-agent" }, ctx);
     rmSync(join(w.agentDir, "pstack", "parent-session", "prompts"), { recursive: true });
     await pi.call("send_message", { to: "p", message: "again" }, ctx);
     await waitFor(() => pi.messages.length === 1);
@@ -167,7 +167,7 @@ describe("agent tool", () => {
 
   test("a resume whose system prompt file is gone and whose type no longer has one fails, no child starts, and the agent keeps its completed record", async () => {
     const { w, pi, ctx } = setup();
-    await pi.call("agent", { description: "p", prompt: "first", subagent_type: "pstack:poteto-agent" }, ctx);
+    await pi.call("Agent", { description: "p", prompt: "first", subagent_type: "pstack:poteto-agent" }, ctx);
     rmSync(join(w.agentDir, "pstack", "parent-session", "prompts"), { recursive: true });
     const removedType = recordWith(pi.entries.at(-1).data, { agent: { subagentType: "pstack:removed" } });
 
@@ -187,7 +187,7 @@ describe("agent tool", () => {
     mkdirSync(state, { recursive: true });
     writeFileSync(join(state, "prompts"), "a file where the prompts directory belongs");
 
-    const err = await pi.call("agent", { description: "wt", prompt: "x", subagent_type: "pstack:poteto-agent", isolation: "worktree" }, ctx).catch((e) => e);
+    const err = await pi.call("Agent", { description: "wt", prompt: "x", subagent_type: "pstack:poteto-agent", isolation: "worktree" }, ctx).catch((e) => e);
     expect(err).toBeInstanceOf(Error);
     expect((await listAgents(pi, ctx)).map((a) => a.status)).toEqual(["failed"]);
     expect(pi.entries.map((e) => e.data.status)).toEqual(["failed"]);
@@ -203,10 +203,10 @@ describe("model resolution", () => {
   test("alias, sheet override, inherit-parent, auto, pass-through, and no parent model", async () => {
     const { w, pi, ctx } = setup({ sheet: "default effort: session\npi models: sonnet=openai/sheet-sonnet, haiku=openai/sheet-haiku\n" });
     for (const model of ["opus", "sonnet", "inherit-parent", "auto", "openai/gpt-x", undefined]) {
-      await pi.call("agent", { description: "m", prompt: "x", model }, ctx);
+      await pi.call("Agent", { description: "m", prompt: "x", model }, ctx);
     }
-    await pi.call("agent", { description: "m", prompt: "x" }, fakeCtx({ cwd: w.cwd, model: null }));
-    await pi.call("agent", { description: "m", prompt: "x", model: "opus" }, fakeCtx({ cwd: w.cwd, model: null }));
+    await pi.call("Agent", { description: "m", prompt: "x" }, fakeCtx({ cwd: w.cwd, model: null }));
+    await pi.call("Agent", { description: "m", prompt: "x", model: "opus" }, fakeCtx({ cwd: w.cwd, model: null }));
     expect(w.invocations().map(modelOf)).toEqual([
       "anthropic/fixture-opus",
       "openai/sheet-sonnet",
@@ -222,9 +222,9 @@ describe("model resolution", () => {
   test("a family name resolves in the table of the parent's provider, and in the fallback table on any other", async () => {
     const { w, pi } = setup({ sheet: "pi models: haiku=anthropic/sheet-haiku\n" });
     const on = (provider) => fakeCtx({ cwd: w.cwd, model: { provider, id: "parent" } });
-    for (const model of ["opus", "fable", "haiku"]) await pi.call("agent", { description: "m", prompt: "x", model }, on("openai-codex"));
-    await pi.call("agent", { description: "m", prompt: "x", model: "opus" }, on("openrouter"));
-    await pi.call("agent", { description: "m", prompt: "x", model: "opus" }, on("constructor"));
+    for (const model of ["opus", "fable", "haiku"]) await pi.call("Agent", { description: "m", prompt: "x", model }, on("openai-codex"));
+    await pi.call("Agent", { description: "m", prompt: "x", model: "opus" }, on("openrouter"));
+    await pi.call("Agent", { description: "m", prompt: "x", model: "opus" }, on("constructor"));
     expect(w.invocations().map(modelOf)).toEqual([
       "openai-codex/fixture-opus",
       "openai-codex/fixture-fable",
@@ -238,15 +238,15 @@ describe("model resolution", () => {
     const { w, pi, ctx } = setup({ sheet: "pi models: sonnet=openai/sheet-sonnet\n" });
     const sheet = join(w.agentDir, "pstack-models.md");
     chmodSync(sheet, 0o000);
-    await pi.call("agent", { description: "m", prompt: "x", model: "sonnet" }, ctx);
+    await pi.call("Agent", { description: "m", prompt: "x", model: "sonnet" }, ctx);
     chmodSync(sheet, 0o600);
-    await pi.call("agent", { description: "m", prompt: "x", model: "sonnet" }, ctx);
+    await pi.call("Agent", { description: "m", prompt: "x", model: "sonnet" }, ctx);
     expect(w.invocations().map(modelOf)).toEqual(["anthropic/fixture-sonnet", "openai/sheet-sonnet"]);
   });
 
   test("an unknown alias is an error naming the valid values", async () => {
     const { w, pi, ctx } = setup();
-    const err = await pi.call("agent", { description: "m", prompt: "x", model: "opus @xhigh" }, ctx).catch((e) => e);
+    const err = await pi.call("Agent", { description: "m", prompt: "x", model: "opus @xhigh" }, ctx).catch((e) => e);
     expect(err.message).toContain('Unknown model "opus @xhigh"');
     expect(err.message).toContain("opus, fable, sonnet, haiku, inherit-parent, auto");
     expect(w.invocations()).toEqual([]);
@@ -259,7 +259,7 @@ describe("model resolution", () => {
     const terminal = process.env.HC_TERMINAL_ID;
     process.env.HC_TERMINAL_ID = "t-test";
     try {
-      await pi.call("agent", { description: "h", prompt: "x" }, ctx);
+      await pi.call("Agent", { description: "h", prompt: "x" }, ctx);
     } finally {
       if (terminal === undefined) delete process.env.HC_TERMINAL_ID;
       else process.env.HC_TERMINAL_ID = terminal;
@@ -276,7 +276,7 @@ describe("model resolution", () => {
     const terminal = process.env.HC_TERMINAL_ID;
     process.env.HC_TERMINAL_ID = "t-test";
     try {
-      await pi.call("agent", { description: "h", prompt: "x", isolation: "worktree" }, ctx);
+      await pi.call("Agent", { description: "h", prompt: "x", isolation: "worktree" }, ctx);
     } finally {
       if (terminal === undefined) delete process.env.HC_TERMINAL_ID;
       else process.env.HC_TERMINAL_ID = terminal;
